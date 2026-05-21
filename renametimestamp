@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+#
+# renametimestamp
+#
+# Rename files according to the EXIF/filename timestamp
+#
+# Author: Emanuel Duss
+#
+
+set -o errexit
+set -o nounset
+set -o pipefail
+
+_red="$(tput setaf 1)"
+_green="$(tput setaf 2)"
+_yellow="$(tput setaf 3)"
+_blue="$(tput setaf 4)"
+_orange="$(tput setaf 6)"
+_bold="$(tput bold)"
+_reset="$(tput sgr0)"
+
+print_usage(){
+cat << EOI
+Usage: renametimestamp file ...
+
+Program:
+
+  Renames files according to the timestamp in the format
+  YYYY-MM-DD_hh-mm-ss.ext.
+
+  If possible, EXIF data from the file is used. Otherwise the timestamp in the
+  filename. Picures are auto-rotated and EXIF metadata is added when missing.
+
+
+Author: Emanuel Duss <me@emanuelduss.ch>
+EOI
+}
+
+check_dependencies(){
+  local fail=0
+  for command in "$@"
+  do
+    if ! hash "$command" &> /dev/null
+    then
+      echo_error "Command \"$command\" not found."
+      fail=1
+    fi
+  done
+  [[ "$fail" == 1 ]] && exit 1 || true
+}
+
+echo_debug(){ echo "${_blue}[+] ${*}${_reset}" >&2; }
+echo_info(){ echo "${_green}[*] ${*}${_reset}" >&2; }
+echo_warning(){ echo "${_yellow}[!] ${*}${_reset}" >&2; }
+echo_error(){ echo "${_red}[#] ${*}${_reset}" >&2; }
+
+get_timestamp_filename(){
+  local filename="$1"
+
+  # Match date pattern in filename like e.g. yyyymmdd-HHMMSS
+  if [[ "$filename" =~ ([0-9]{4})([0-9]{2})([0-9]{2})[-_]?([0-9]{2})([0-9]{2})([0-9]{2}) ]]
+  then
+    year=${BASH_REMATCH[1]}
+    month=${BASH_REMATCH[2]}
+    day=${BASH_REMATCH[3]}
+    hour=${BASH_REMATCH[4]}
+    min=${BASH_REMATCH[5]}
+    sec=${BASH_REMATCH[6]}
+
+    extension="${filename##*.}"
+
+    echo "${year}-${month}-${day}_${hour}-${min}-${sec}.${extension}"
+  else
+    return 1
+  fi
+}
+
+process_files(){
+  for file in "$@"
+  do
+    echo_info "Processing $file..."
+
+    # If EXIF data is available
+    if exiftool "$file" | grep -q "Date/Time Original"
+    then
+      echo_debug "File contains EXIF data."
+      echo_debug "Rotating file..."
+      jhead -autorot "$file"
+      echo_debug "Renaming file..."
+      jhead -nf%Y-%m-%d_%H-%M-%S "$file"
+
+    # If no EXIF data is available, use the filename as timestamp source
+    elif new_filename=$(get_timestamp_filename "$file")
+    then
+      echo_debug "File contains no EXIF data, but timestamp in filename."
+      echo_debug "Adding EXIF metadata including timestamp to file..."
+      if jhead -mkexif "$file" && jhead -ts"$(sed 's/[-_]/:/g;s/_/-/g;s/\..*//' <<< "$new_filename")" "$file"
+      then
+        echo_debug "EXIF metadata added."
+        echo_debug "Renaming file..."
+        jhead -nf%Y-%m-%d_%H-%M-%S "$file"
+      else
+        echo_debug "Not a JPG image. No EXIF metadata added."
+        echo_debug "Renaming file..."
+        if [[ ! -f "$new_filename" ]]
+        then
+          mv -vn "$file" "$new_filename"
+        else
+          mv -vn "$file" "${new_filename%.*}_$RANDOM.${new_filename##*.}"
+        fi
+      fi
+
+    else
+      echo_warning "No EXIF data and no date in filename found. Leaving as-is."
+    fi
+  done
+}
+
+main(){
+  check_dependencies jhead exiftool
+
+  case "$1" in
+    -h|--help)
+      print_usage
+      exit
+    ;;
+  esac
+
+  process_files "$@"
+}
+
+main "$@"
