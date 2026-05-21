@@ -11,13 +11,21 @@ set -o errexit
 set -o nounset
 set -o pipefail
 
-_red="$(tput setaf 1)"
-_green="$(tput setaf 2)"
-_yellow="$(tput setaf 3)"
-_blue="$(tput setaf 4)"
-_orange="$(tput setaf 6)"
-_bold="$(tput bold)"
-_reset="$(tput sgr0)"
+# Colors only when in terminal and not in pipe
+if [[ -t 1 ]] && command -v tput &>/dev/null
+then
+  _red=$(tput setaf 1)
+  _green=$(tput setaf 2)
+  _yellow=$(tput setaf 3)
+  _blue=$(tput setaf 4)
+  _reset=$(tput sgr0)
+else
+  _red=""
+  _green=""
+  _yellow=""
+  _blue=""
+  _reset=""
+fi
 
 print_usage(){
 cat << EOI
@@ -36,23 +44,27 @@ Author: Emanuel Duss <me@emanuelduss.ch>
 EOI
 }
 
-check_dependencies(){
-  local fail=0
-  for command in "$@"
-  do
-    if ! hash "$command" &> /dev/null
-    then
-      echo_error "Command \"$command\" not found."
-      fail=1
+check_dependencies() {
+  local missing=0
+
+  for cmd in "$@"; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+      echo_error "Command \"$cmd\" not found."
+      missing=1
     fi
   done
-  [[ "$fail" == 1 ]] && exit 1 || true
+
+  if ((missing == 1))
+  then
+    exit 1
+  fi
 }
 
-echo_debug(){ echo "${_blue}[+] ${*}${_reset}" >&2; }
-echo_info(){ echo "${_green}[*] ${*}${_reset}" >&2; }
-echo_warning(){ echo "${_yellow}[!] ${*}${_reset}" >&2; }
-echo_error(){ echo "${_red}[#] ${*}${_reset}" >&2; }
+echo_debug()   { echo "${_blue}[+] ${*}${_reset}" >&2; }
+echo_info()    { echo "${_green}[*] ${*}${_reset}" >&2; }
+echo_warning() { echo "${_yellow}[!] ${*}${_reset}" >&2; }
+echo_error()   { echo "${_red}[#] ${*}${_reset}" >&2; }
+
 
 get_timestamp_filename(){
   local filename="$1"
@@ -60,19 +72,31 @@ get_timestamp_filename(){
   # Match date pattern in filename like e.g. yyyymmdd-HHMMSS
   if [[ "$filename" =~ ([0-9]{4})([0-9]{2})([0-9]{2})[-_]?([0-9]{2})([0-9]{2})([0-9]{2}) ]]
   then
-    year=${BASH_REMATCH[1]}
-    month=${BASH_REMATCH[2]}
-    day=${BASH_REMATCH[3]}
-    hour=${BASH_REMATCH[4]}
-    min=${BASH_REMATCH[5]}
-    sec=${BASH_REMATCH[6]}
+    local year=${BASH_REMATCH[1]}
+    local month=${BASH_REMATCH[2]}
+    local day=${BASH_REMATCH[3]}
+    local hour=${BASH_REMATCH[4]}
+    local min=${BASH_REMATCH[5]}
+    local sec=${BASH_REMATCH[6]}
 
-    extension="${filename##*.}"
+    local extension="${filename##*.}"
 
     echo "${year}-${month}-${day}_${hour}-${min}-${sec}.${extension}"
   else
     return 1
   fi
+}
+
+safe_rename() {
+  local src="$1"
+  local dst="$2"
+
+  if [[ -e "$dst" ]]
+  then
+    dst="${dst%.*}_$RANDOM.${dst##*.}"
+  fi
+
+  mv -vn -- "$src" "$dst"
 }
 
 process_files(){
@@ -81,7 +105,7 @@ process_files(){
     echo_info "Processing $file..."
 
     # If EXIF data is available
-    if exiftool "$file" | grep -q "Date/Time Original"
+    if [[ -n "$(exiftool -DateTimeOriginal -s3 "$file")" ]]
     then
       echo_debug "File contains EXIF data."
       echo_debug "Rotating file..."
@@ -94,7 +118,7 @@ process_files(){
     then
       echo_debug "File contains no EXIF data, but timestamp in filename."
       echo_debug "Adding EXIF metadata including timestamp to file..."
-      if jhead -mkexif "$file" && jhead -ts"$(sed 's/[-_]/:/g;s/_/-/g;s/\..*//' <<< "$new_filename")" "$file"
+      if jhead -mkexif "$file" && jhead -ts"$(sed 's/-/:/g; s/_/-/g; s/\..*//' <<< "$new_filename")" "$file"
       then
         echo_debug "EXIF metadata added."
         echo_debug "Renaming file..."
@@ -102,12 +126,7 @@ process_files(){
       else
         echo_debug "Not a JPG image. No EXIF metadata added."
         echo_debug "Renaming file..."
-        if [[ ! -f "$new_filename" ]]
-        then
-          mv -vn "$file" "$new_filename"
-        else
-          mv -vn "$file" "${new_filename%.*}_$RANDOM.${new_filename##*.}"
-        fi
+        safe_rename "$file" "$new_filename"
       fi
 
     else
