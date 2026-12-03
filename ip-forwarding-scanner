@@ -135,18 +135,62 @@ test_ip_forwarding(){
 
     echo
     echo_info "Testging $mac ($ip) for IP forwarding..."
+    success=false
+
+    echo_debug "Trying a packet wit TTL=1 via TCP on port 443... " # IP address that does not exist
+    if result="$(nping -e "$INTERFACE" -c 1 --dest-mac "$mac" --ttl 1 --tcp -p 443 203.0.113.99 | grep "^RCVD.*TTL=0 ")"
+    then
+      echo_info "✅ Success! ($result)"
+      success=true
+      result=""
+    else
+      echo_info "❌ Failed :/"
+    fi
+
+    echo_debug "Trying a packet wit TTL=1 via ICMP..."
+    if result="$(nping -e "$INTERFACE" -c 1 --dest-mac "$mac" --ttl 1 --icmp 203.0.113.99 | grep "^RCVD.*TTL=0 ")"
+    then
+      echo_info "✅ Success!"
+      success=true
+      echo "$result"
+      result=""
+    else
+      echo_info "❌ Failed :/"
+    fi
+
     for destination in $DESTINATIONS
     do
       echo_debug "Trying to access $destination via ICMP..."
-      nping -e "$INTERFACE" -c 1 --dest-mac "$mac" --icmp "$destination" \
-        | grep "^RCVD.*Echo reply " && echo_info "Success!"
+      if result="$(nping -e "$INTERFACE" -c 1 --dest-mac "$mac" --icmp "$destination" | grep "^RCVD.*Echo reply ")"
+      then
+        echo_info "✅ Success!"
+        success=true
+        echo "$result"
+        result=""
+      else
+        echo_info "❌ Failed :/"
+      fi
       for port in $PORTS
       do
         echo_debug "Trying to access $destination via TCP on port $port..."
-        nping -e "$INTERFACE" -c 1 --dest-mac "$mac" --tcp -p "$port" "$destination" \
-          | grep "^RCVD.*SA " && echo_info "Success!"
+        if result="$(nping -e "$INTERFACE" -c 1 --dest-mac "$mac" --tcp -p "$port" "$destination" | grep "^RCVD.*SA ")"
+        then
+          echo_info "✅ Success!"
+          success=true
+          echo "$result"
+          result=""
+        else
+          echo_info "❌ Failed :/"
+        fi
       done
     done
+
+    if [[ "$success" == "true" ]]
+    then
+      echo_info "⚠️ The system $ip ($mac) performs IP forwarding / is a router!"
+    else
+      echo_info "😔 The system $ip ($mac) does not perform IP forwarding / is not a router!"
+    fi
   done
 }
 
