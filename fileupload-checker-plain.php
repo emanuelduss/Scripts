@@ -18,7 +18,7 @@
 <body>
     <h1>File Upload Tester</h1>
     <p>Upload a file to calculate its SHA256 sum, display its size, and show the first 20 bytes in hex:</p>
-    <form enctype="multipart/form-data" action="upload.php" method="POST">
+    <form enctype="multipart/form-data" method="POST">
         <input type="file" name="file" required>
         <br><br>
         <input type="submit" value="Upload">
