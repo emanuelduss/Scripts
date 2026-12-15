@@ -154,6 +154,12 @@ test_ip_forwarding(){
           nping -6 -e "$INTERFACE" -c 1 --source-mac "$SOURCEMAC" --source-ip "$sourceip" \
             --dest-mac "$mac" --tcp -p "$port" "$destination" | grep "^RCVD.*SA " && echo_info "Success!"
         done
+        for port in $PORTS
+        do
+          echo_debug "Trying to access $destination via TCP on port with TTL=1 $port from $sourceip..."
+          nping -6 -e "$INTERFACE" -c 1 --source-mac "$SOURCEMAC" --source-ip "$sourceip" \
+            --dest-mac "$mac" --tcp -p "$port" "$destination" --TTL 1 | grep "^RCVD.*TTL=0 " && echo_info "Success!"
+        done
       done
     done
   done
