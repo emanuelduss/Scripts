@@ -44,18 +44,21 @@ Author: Emanuel Duss <me@emanuelduss.ch>
 EOI
 }
 
-check_dependencies() {
-  local missing=0
-
-  for cmd in "$@"; do
-    if ! command -v "$cmd" >/dev/null 2>&1; then
-      echo_error "Command \"$cmd\" not found."
-      missing=1
+check_dependencies(){
+  local fail=0
+  local missing=""
+  for cmd in $@
+  do
+    if ! command -v "$cmd" >/dev/null 2>&1
+    then
+      missing="$missing, $cmd"
+      fail=1
     fi
   done
 
-  if ((missing == 1))
+  if [[ "$fail" == 1 ]]
   then
+    echo "Missing dependencies: ${missing/, }"
     exit 1
   fi
 }
@@ -64,7 +67,6 @@ echo_debug()   { echo "${_blue}[+] ${*}${_reset}" >&2; }
 echo_info()    { echo "${_green}[*] ${*}${_reset}" >&2; }
 echo_warning() { echo "${_yellow}[!] ${*}${_reset}" >&2; }
 echo_error()   { echo "${_red}[#] ${*}${_reset}" >&2; }
-
 
 get_timestamp_filename(){
   local filename="$1"
